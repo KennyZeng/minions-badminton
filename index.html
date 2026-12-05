@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0, viewport-fit=cover">
+		<meta name="mobile-web-app-capable" content="yes">
+		<meta name="apple-mobile-web-app-capable" content="yes">
+		<title>Minions badminton</title>
+		<style>
+:root {
+	--sal: env(safe-area-inset-left, 0px);
+	--sat: env(safe-area-inset-top, 0px);
+	--sar: env(safe-area-inset-right, 0px);
+	--sab: env(safe-area-inset-bottom, 0px);
+}
+
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+html.ios-fill, html.ios-fill body, html.ios-fill #canvas {
+	position: fixed;
+	left: 0;
+	top: 0;
+	width: 100%;
+	height: 100%;
+	height: 100dvh;
+}
+
+body {
+	color: white;
+	background-color: black;
+	overflow: hidden;
+	touch-action: none;
+}
+
+#canvas {
+	display: block;
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+#status, #status-splash, #status-progress {
+	position: absolute;
+	left: 0;
+	right: 0;
+}
+
+#status, #status-splash {
+	top: 0;
+	bottom: 0;
+}
+
+#status {
+	background-color: #12141c;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	visibility: hidden;
+}
+
+#status-splash {
+	max-height: 100%;
+	max-width: 100%;
+	margin: auto;
+}
+
+#status-splash.show-image--false {
+	display: none;
+}
+
+#status-splash.fullsize--true {
+	height: 100%;
+	width: 100%;
+	object-fit: contain;
+}
+
+#status-splash.use-filter--false {
+	image-rendering: pixelated;
+}
+
+#status-progress, #status-notice, #status-download {
+	display: none;
+}
+
+#status-progress {
+	bottom: 10%;
+	width: 50%;
+	margin: 0 auto;
+}
+
+#status-download {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: calc(10% + 1.75rem);
+	width: min(40rem, 92%);
+	margin: 0 auto;
+	z-index: 1;
+	text-align: center;
+	color: #fff;
+	text-shadow: 0 1px 2px #000, 0 0 8px rgba(0, 0, 0, 0.85);
+	font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif;
+	line-height: 1.45;
+	pointer-events: none;
+}
+
+#status-download-title {
+	font-size: 1.15rem;
+	margin-bottom: 0.2rem;
+}
+
+#status-download-detail {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	column-gap: 0.85rem;
+	row-gap: 0.15rem;
+	font-size: 0.95rem;
+}
+
+#status-notice {
+	background-color: #5b3943;
+	border-radius: 0.5rem;
+	border: 1px solid #9b3943;
+	color: #e0e0e0;
+	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
+	line-height: 1.3;
+	margin: 0 2rem;
+	overflow: hidden;
+	padding: 1rem;
+	text-align: center;
+	z-index: 1;
+}
+
+#fs-btn {
+	position: fixed;
+	z-index: 50;
+	left: calc(var(--sal) + 12px);
+	top: calc(var(--sat) + 12px);
+	margin: 0;
+	border: 0;
+	border-radius: 10px;
+	background: rgba(20, 28, 40, 0.92);
+	color: #f4f6f8;
+	font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif;
+	font-size: 22px;
+	line-height: 1;
+	min-width: 148px;
+	min-height: 48px;
+	padding: 10px 16px;
+	touch-action: manipulation;
+	-webkit-tap-highlight-color: transparent;
+	user-select: none;
+}
+
+@media (pointer: coarse) {
+	#fs-btn {
+		min-width: 168px;
+		min-height: 64px;
+		font-size: 26px;
+		padding: 14px 18px;
+	}
+}
+
+#fs-btn.is-hidden {
+	display: none;
+}
+		</style>
+		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+<script>const _OrigIce=RTCIceCandidate;RTCIceCandidate=function(init){if(init&&init.sdpMLineIndex==null&&init.sdpMlineIndex!=null)init.sdpMLineIndex=init.sdpMlineIndex;return new _OrigIce(init);};</script>
+	</head>
+	<body>
+		<canvas id="canvas">
+			Your browser does not support the canvas tag.
+		</canvas>
+
+		<noscript>
+			Your browser does not support JavaScript.
+		</noscript>
+
+		<button id="fs-btn" type="button">全畫面</button>
+
+		<div id="status">
+			<img id="status-splash" class="show-image--true fullsize--true use-filter--true" src="index.png" alt="">
+			<div id="status-download">
+				<div id="status-download-title">載入中請耐心等候</div>
+				<div id="status-download-detail"></div>
+			</div>
+			<progress id="status-progress"></progress>
+			<div id="status-notice"></div>
+		</div>
+
+		<script>
+(function () {
+	var root = document.documentElement;
+	var btn = document.getElementById('fs-btn');
+	var fitting = false;
+	var lastToggle = 0;
+	var lastWasExit = false;
+	window.__fsStamp = 0;
+
+	function shown() {
+		return !!(document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement);
+	}
+
+	function filled() {
+		return shown() || root.classList.contains('ios-fill');
+	}
+
+	function label() {
+		if (!btn) {
+			return;
+		}
+		btn.textContent = filled() ? '離開全畫面' : '全畫面';
+	}
+
+	window.__fsShow = function (show) {
+		if (!btn) {
+			return;
+		}
+		btn.classList.toggle('is-hidden', !show);
+	};
+
+	function requestPlain(el) {
+		if (!el) {
+			return false;
+		}
+		var req = el.requestFullscreen || el.webkitRequestFullscreen || el.webkitRequestFullScreen || el.mozRequestFullScreen || el.msRequestFullscreen;
+		if (!req) {
+			return false;
+		}
+		try {
+			var result = req.call(el);
+			if (result && result.catch) {
+				result.catch(function () {});
+			}
+			return true;
+		} catch (err) {
+			return false;
+		}
+	}
+
+	function fitIos() {
+		if (fitting) {
+			return;
+		}
+		fitting = true;
+		var canvas = document.getElementById('canvas');
+		var viewport = window.visualViewport;
+		var width = viewport ? viewport.width : window.innerWidth;
+		var height = viewport ? viewport.height : window.innerHeight;
+		root.style.width = width + 'px';
+		root.style.height = height + 'px';
+		document.body.style.width = width + 'px';
+		document.body.style.height = height + 'px';
+		if (canvas) {
+			canvas.style.width = width + 'px';
+			canvas.style.height = height + 'px';
+		}
+		window.dispatchEvent(new Event('resize'));
+		fitting = false;
+	}
+
+	function clearIos() {
+		if (fitting) {
+			return;
+		}
+		fitting = true;
+		root.style.width = '';
+		root.style.height = '';
+		document.body.style.width = '';
+		document.body.style.height = '';
+		var canvas = document.getElementById('canvas');
+		if (canvas) {
+			canvas.style.width = '';
+			canvas.style.height = '';
+		}
+		window.dispatchEvent(new Event('resize'));
+		fitting = false;
+	}
+
+	function enterFill() {
+		if (requestPlain(root)) {
+			return;
+		}
+		var canvas = document.getElementById('canvas');
+		if (requestPlain(canvas)) {
+			return;
+		}
+		root.classList.add('ios-fill');
+		fitIos();
+	}
+
+	function leaveFill() {
+		var exit = document.exitFullscreen || document.webkitExitFullscreen || document.webkitCancelFullScreen || document.mozCancelFullScreen || document.msExitFullscreen;
+		if (exit && shown()) {
+			try {
+				exit.call(document);
+			} catch (err) {}
+		}
+		if (root.classList.contains('ios-fill')) {
+			root.classList.remove('ios-fill');
+			clearIos();
+		}
+	}
+
+	function toggleFill() {
+		window.__fsStamp = Date.now();
+		if (filled()) {
+			leaveFill();
+		} else {
+			enterFill();
+		}
+		label();
+		if (window.__fsCb) {
+			window.__fsCb(0);
+		}
+	}
+
+	function onActivate(ev) {
+		ev.stopPropagation();
+		var now = Date.now();
+		if (ev.type === 'click' && now - lastToggle < 700) {
+			if (lastWasExit || filled()) {
+				return;
+			}
+		} else if (now - lastToggle < 700) {
+			return;
+		}
+		lastWasExit = filled();
+		lastToggle = now;
+		toggleFill();
+	}
+
+	if (btn) {
+		btn.addEventListener('touchend', onActivate);
+		btn.addEventListener('click', onActivate);
+	}
+
+	var syncTimer = 0;
+	function scheduleSync() {
+		clearTimeout(syncTimer);
+		syncTimer = setTimeout(function () {
+			label();
+			if (window.__fsCb) {
+				window.__fsCb(0);
+			}
+		}, 80);
+	}
+	function onResize() {
+		if (!fitting && root.classList.contains('ios-fill')) {
+			fitIos();
+		}
+		scheduleSync();
+	}
+	window.addEventListener('resize', onResize);
+	document.addEventListener('fullscreenchange', function () {
+		label();
+		scheduleSync();
+	});
+	document.addEventListener('webkitfullscreenchange', function () {
+		label();
+		scheduleSync();
+	});
+	if (window.visualViewport) {
+		window.visualViewport.addEventListener('resize', onResize);
+	}
+	label();
+})();
+		</script>
+		<script src="index.js"></script>
+		<script>
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":31120752,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_THREADS_ENABLED = false;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const statusOverlay = document.getElementById('status');
+	const statusProgress = document.getElementById('status-progress');
+	const statusNotice = document.getElementById('status-notice');
+	const statusDownload = document.getElementById('status-download');
+	const statusDownloadDetail = document.getElementById('status-download-detail');
+
+	let initializing = true;
+	let statusMode = '';
+
+	function sumFileSizes() {
+		const sizes = GODOT_CONFIG.fileSizes || {};
+		let sum = 0;
+		Object.keys(sizes).forEach((name) => {
+			const n = Number(sizes[name]);
+			if (n > 0) {
+				sum += n;
+			}
+		});
+		return sum;
+	}
+
+	function formatMb(bytes) {
+		return (Math.max(0, bytes) / (1024 * 1024)).toFixed(1);
+	}
+
+	function renderDownload(current, total) {
+		const loaded = Math.max(0, Number(current) || 0);
+		const parts = ['已下載 ' + formatMb(loaded) + ' MB'];
+		if (total > 0) {
+			const remain = Math.max(0, total - loaded);
+			const pct = Math.min(100, Math.floor((loaded / total) * 100));
+			parts.push('剩餘 ' + formatMb(remain) + ' MB', '進度 ' + pct + '%');
+		}
+		statusDownloadDetail.replaceChildren();
+		parts.forEach((text) => {
+			const span = document.createElement('span');
+			span.textContent = text;
+			statusDownloadDetail.appendChild(span);
+		});
+	}
+
+	function setStatusMode(mode) {
+		if (statusMode === mode || !initializing) {
+			return;
+		}
+		if (mode === 'hidden') {
+			statusOverlay.remove();
+			initializing = false;
+			return;
+		}
+		statusOverlay.style.visibility = 'visible';
+		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
+		statusDownload.style.display = mode === 'progress' ? 'block' : 'none';
+		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
+		statusMode = mode;
+	}
+
+	function setStatusNotice(text) {
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		const lines = text.split('\n');
+		lines.forEach((line) => {
+			statusNotice.appendChild(document.createTextNode(line));
+			statusNotice.appendChild(document.createElement('br'));
+		});
+	}
+
+	function displayFailureNotice(err) {
+		console.error(err);
+		if (err instanceof Error) {
+			setStatusNotice(err.message);
+		} else if (typeof err === 'string') {
+			setStatusNotice(err);
+		} else {
+			setStatusNotice('An unknown error occurred.');
+		}
+		setStatusMode('notice');
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
+			let serviceWorkerRegistrationPromise;
+			try {
+				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
+			} catch (err) {
+				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+			}
+			// There's a chance that installing the service worker would fix the issue
+			Promise.race([
+				serviceWorkerRegistrationPromise.then((registration) => {
+					if (registration != null) {
+						return Promise.reject(new Error('Service worker already exists.'));
+					}
+					return registration;
+				}).then(() => engine.installServiceWorker()),
+				// For some reason, `getRegistration()` can stall
+				new Promise((resolve) => {
+					setTimeout(() => resolve(), 2000);
+				}),
+			]).then(() => {
+				// Reload if there was no error.
+				window.location.reload();
+			}).catch((err) => {
+				console.error('Error while registering service worker:', err);
+			});
+		} else {
+			// Display the message as usual
+			const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
+			displayFailureNotice(missingMsg + missing.join('\n'));
+		}
+	} else {
+		setStatusMode('progress');
+		const initialTotal = sumFileSizes();
+		renderDownload(0, initialTotal);
+		if (initialTotal > 0) {
+			statusProgress.value = 0;
+			statusProgress.max = initialTotal;
+		}
+		engine.startGame({
+			'onProgress': function (current, total) {
+				if (current > 0 && total > 0) {
+					statusProgress.value = current;
+					statusProgress.max = total;
+				} else {
+					statusProgress.removeAttribute('value');
+					statusProgress.removeAttribute('max');
+				}
+				renderDownload(current, total);
+			},
+		}).then(() => {
+			setStatusMode('hidden');
+		}, displayFailureNotice);
+	}
+}());
+		</script>
+	</body>
+</html>
+
